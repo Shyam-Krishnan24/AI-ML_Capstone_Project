@@ -6,6 +6,8 @@
 opencv-python>=4.10,<5
 numpy>=1.26,<2.3
 Pillow>=10,<13
+onnxruntime>=1.18,<2
+streamlit>=1.40,<2
 
 # Detection and multi-object tracking
 ultralytics>=8.3,<9

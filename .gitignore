@@ -45,3 +45,6 @@ dist/
 # Generated cache and downloaded model weights
 cache/
 models/weights/
+
+# Dashboard uploads and generated runtime runs
+reports/dashboard_runs/

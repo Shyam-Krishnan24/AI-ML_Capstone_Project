@@ -1,5 +1,6 @@
 ﻿"""Run the complete offline CCTV people-counting pipeline."""
 
+import argparse
 import csv
 import math
 from pathlib import Path
@@ -61,12 +62,12 @@ def signed_distance(point, gate_line):
     return cross / length
 
 
-def estimate_initial_occupancy(detector, gate_line, inside_reference):
+def estimate_initial_occupancy(detector, gate_line, inside_reference, video_path=VIDEO_PATH, initial_dir=INITIAL_DIR):
     """Estimate people already inside during the opening video frames."""
 
-    cap = cv2.VideoCapture(str(VIDEO_PATH))
+    cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
-        raise RuntimeError(f"Cannot open video: {VIDEO_PATH}")
+        raise RuntimeError(f"Cannot open video: {video_path}")
 
     fps = cap.get(cv2.CAP_PROP_FPS)
     if not fps or fps <= 0:
@@ -134,7 +135,7 @@ def estimate_initial_occupancy(detector, gate_line, inside_reference):
             "selected_for_initial_occupancy": selected,
         })
 
-    INITIAL_DIR.mkdir(parents=True, exist_ok=True)
+    initial_dir.mkdir(parents=True, exist_ok=True)
 
     fieldnames = [
         "track_id",
@@ -148,7 +149,8 @@ def estimate_initial_occupancy(detector, gate_line, inside_reference):
         "selected_for_initial_occupancy",
     ]
 
-    with CANDIDATES_CSV.open(
+    candidates_csv = initial_dir / "initial_occupancy_candidates.csv"
+    with candidates_csv.open(
         "w", newline="", encoding="utf-8-sig"
     ) as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
@@ -164,7 +166,22 @@ def estimate_initial_occupancy(detector, gate_line, inside_reference):
     return len(selected_ids), selected_ids, fps
 
 
-def main():
+def run_pipeline(video_path=None, model_path=None, config_path=None, output_dir=None, initial_dir=None):
+    global VIDEO_PATH, MODEL_PATH, CONFIG_PATH, OUTPUT_DIR, INITIAL_DIR
+    global ANNOTATED_VIDEO, EVENTS_CSV, TIMELINE_CSV, TRACKS_CSV, CANDIDATES_CSV
+
+    VIDEO_PATH = Path(video_path or VIDEO_PATH)
+    MODEL_PATH = Path(model_path or MODEL_PATH)
+    CONFIG_PATH = Path(config_path or CONFIG_PATH)
+    OUTPUT_DIR = Path(output_dir or OUTPUT_DIR)
+    INITIAL_DIR = Path(initial_dir or INITIAL_DIR)
+
+    ANNOTATED_VIDEO = OUTPUT_DIR / "annotated_people_counter.mp4"
+    EVENTS_CSV = OUTPUT_DIR / "people_counting_events.csv"
+    TIMELINE_CSV = OUTPUT_DIR / "occupancy_timeline.csv"
+    TRACKS_CSV = OUTPUT_DIR / "track_summary.csv"
+    CANDIDATES_CSV = INITIAL_DIR / "initial_occupancy_candidates.csv"
+
     for required in (VIDEO_PATH, MODEL_PATH, CONFIG_PATH):
         if not required.exists():
             raise FileNotFoundError(f"Required file not found: {required}")
@@ -194,6 +211,8 @@ def main():
         detector,
         gate_line,
         inside_reference,
+        video_path=VIDEO_PATH,
+        initial_dir=INITIAL_DIR,
     )
 
     print(f"Initial occupancy estimate: {initial_occupancy}")
@@ -446,6 +465,35 @@ def main():
     print(TIMELINE_CSV)
     print(TRACKS_CSV)
     print(CANDIDATES_CSV)
+
+    return {
+        "initial_occupancy": initial_occupancy,
+        "in_count": counts["IN"],
+        "out_count": counts["OUT"],
+        "final_occupancy": counter.get_occupancy(),
+        "annotated_video": ANNOTATED_VIDEO,
+        "events_csv": EVENTS_CSV,
+        "timeline_csv": TIMELINE_CSV,
+        "tracks_csv": TRACKS_CSV,
+        "candidates_csv": CANDIDATES_CSV,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run the Store People Counter pipeline")
+    parser.add_argument("--video", type=Path, default=VIDEO_PATH)
+    parser.add_argument("--model", type=Path, default=MODEL_PATH)
+    parser.add_argument("--config", type=Path, default=CONFIG_PATH)
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
+    parser.add_argument("--initial-dir", type=Path, default=INITIAL_DIR)
+    args = parser.parse_args()
+    run_pipeline(
+        video_path=args.video,
+        model_path=args.model,
+        config_path=args.config,
+        output_dir=args.output_dir,
+        initial_dir=args.initial_dir,
+    )
 
 
 if __name__ == "__main__":
